@@ -1,0 +1,250 @@
+
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <title>Gala 2026 | Leitor QR</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #171717;
+      color: white;
+      font-family: Arial, sans-serif;
+    }
+
+    .container {
+      max-width: 520px;
+      margin: auto;
+    }
+
+    .header {
+      text-align: center;
+      border-bottom: 2px solid #d4af37;
+      padding: 20px 0;
+      margin-bottom: 25px;
+    }
+
+    .header h1 {
+      color: #e5bd52;
+      font-size: 22px;
+    }
+
+    .card {
+      background: #292929;
+      border: 1px solid #a88a36;
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    #reader {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 8px;
+    }
+
+    button {
+      width: 100%;
+      padding: 15px;
+      border: 0;
+      border-radius: 7px;
+      margin-top: 15px;
+      background: #d4af37;
+      color: #171717;
+      font-weight: bold;
+      font-size: 15px;
+    }
+
+    .status {
+      background: #414141;
+      padding: 15px;
+      margin-top: 15px;
+      border-radius: 8px;
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    .small {
+      color: #bbb;
+      text-align: center;
+      font-size: 12px;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <h1>GALA PROVINCIAL DE JOVENS 2026</h1>
+    <p>LEITOR OFICIAL DE CONVITES</p>
+  </div>
+
+  <div class="card">
+
+    <h3 style="color:#e5bd52">
+      LEITURA DO CÓDIGO QR
+    </h3>
+
+    <p class="small">
+      Posicione o QR Code dentro da área de leitura.
+    </p>
+
+    <div id="reader"></div>
+
+    <div id="status" class="status">
+      A preparar o leitor...
+    </div>
+
+    <button onclick="startScanner()">
+      INICIAR CÂMARA
+    </button>
+
+    <button onclick="stopScanner()"
+            style="background:#444;color:white">
+      DESLIGAR CÂMARA
+    </button>
+
+  </div>
+
+  <p class="small">
+    Sistema de controlo de entradas | Gala 2026
+  </p>
+
+</div>
+
+<script>
+
+let scanner = null;
+let busy = false;
+
+const statusBox = document.getElementById("status");
+
+async function startScanner() {
+
+  if (scanner) {
+    await stopScanner();
+  }
+
+  if (!window.Html5Qrcode) {
+    statusBox.textContent =
+      "Biblioteca QR indisponível. Verifique a Internet.";
+    return;
+  }
+
+  try {
+
+    scanner = new Html5Qrcode("reader");
+
+    statusBox.textContent =
+      "A solicitar acesso à câmara...";
+
+    await scanner.start(
+
+      { facingMode: "environment" },
+
+      {
+        fps: 12,
+        qrbox: {
+          width: 230,
+          height: 230
+        }
+      },
+
+      async function(decodedText) {
+
+        if (busy) return;
+
+        busy = true;
+
+        statusBox.textContent =
+          "Código detectado! A enviar para a recepção...";
+
+        try {
+
+          if (!window.opener || window.opener.closed) {
+            throw new Error(
+              "A aplicação de recepção não está aberta."
+            );
+          }
+
+          window.opener.postMessage(
+            {
+              type: "GALA_QR_SCANNED",
+              code: decodedText
+            },
+            "*"
+          );
+
+          await stopScanner();
+
+          statusBox.textContent =
+            "QR enviado com sucesso. Pode fechar esta janela.";
+
+          setTimeout(() => window.close(), 1200);
+
+        } catch (error) {
+
+          statusBox.textContent = error.message;
+          busy = false;
+
+        }
+
+      },
+
+      function() {}
+
+    );
+
+    statusBox.textContent =
+      "Câmara activa. Aponte para o convite.";
+
+  } catch (error) {
+
+    statusBox.textContent =
+      "Erro ao activar a câmara: " + error;
+
+    scanner = null;
+    busy = false;
+
+  }
+
+}
+
+async function stopScanner() {
+
+  if (scanner) {
+
+    try {
+
+      if (scanner.isScanning) {
+        await scanner.stop();
+      }
+
+      scanner.clear();
+
+    } catch (error) {
+      console.error(error);
+    }
+
+    scanner = null;
+
+  }
+
+}
+
+</script>
+
+</body>
+</html>
