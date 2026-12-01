@@ -132,6 +132,9 @@ let busy = false;
 let audioContext = null;
 let responseTimeout = null;
 
+// REFERÊNCIA AO ELEMENTO DE ESTADO
+const statusBox = document.getElementById("status");
+
 // Preparar áudio após a interacção do funcionário.
 async function prepareAudio() {
 
@@ -146,7 +149,7 @@ async function prepareAudio() {
       audioContext = new AudioAPI();
     }
 
-    if (audioContext.state === "suspended") {
+    if (audioContext.te === "suspended") {
       await audioContext.resume();
     }
 
@@ -182,7 +185,7 @@ function beep(frequency, duration, delay = 0) {
     oscillator.connect(gain);
     gain.connect(audioContext.destination);
 
-    oscillator.start();
+    oscillator.rt();
     oscillator.stop(
       audioContext.currentTime + duration / 1000
     );
