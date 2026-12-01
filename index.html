@@ -98,7 +98,8 @@
     </h3>
 
     <p class="small">
-      Posicione o QR Code dentro da área de leitura.
+  Posicione o QR Code dentro da área de leitura.
+  O leitor permanecerá activo após cada validação.
     </p>
 
     <div id="reader"></div>
@@ -128,13 +129,93 @@
 
 let scanner = null;
 let busy = false;
+let audioContext = null;
+let responseTimeout = null;
 
-const statusBox = document.getElementById("status");
+// Preparar áudio após a interacção do funcionário.
+async function prepareAudio() {
 
+  try {
+
+    const AudioAPI =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioAPI) return;
+
+    if (!audioContext) {
+      audioContext = new AudioAPI();
+    }
+
+    if (audioContext.state === "suspended") {
+      await audioContext.resume();
+    }
+
+  } catch (error) {
+    console.log("Áudio indisponível:", error);
+  }
+
+}
+
+// Produzir sinais sonoros.
+function beep(frequency, duration, delay = 0) {
+
+  if (!audioContext) return;
+
+  setTimeout(() => {
+
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+
+    gain.gain.setValueAtTime(
+      0.15,
+      audioContext.currentTime
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+      0.001,
+      audioContext.currentTime + duration / 1000
+    );
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start();
+    oscillator.stop(
+      audioContext.currentTime + duration / 1000
+    );
+
+  }, delay);
+
+}
+
+// Sons para cada resultado.
+function playSound(type) {
+
+  if (type === "success") {
+    beep(1000, 150, 0);
+    beep(1400, 180, 220);
+  }
+
+  else if (type === "duplicate") {
+    beep(350, 250, 0);
+    beep(350, 250, 350);
+    beep(350, 250, 700);
+  }
+
+  else {
+    beep(250, 450, 0);
+  }
+
+}
+
+// Activar leitor.
 async function startScanner() {
 
-  if (scanner) {
-    await stopScanner();
+  if (scanner && scanner.isScanning) {
+    return;
   }
 
   if (!window.Html5Qrcode) {
@@ -144,6 +225,8 @@ async function startScanner() {
   }
 
   try {
+
+    await prepareAudio();
 
     scanner = new Html5Qrcode("reader");
 
@@ -162,44 +245,48 @@ async function startScanner() {
         }
       },
 
-      async function(decodedText) {
+      function(decodedText) {
 
         if (busy) return;
 
         busy = true;
 
         statusBox.textContent =
-          "Código detectado! A enviar para a recepção...";
+          "QR detectado! A validar convite...";
 
-        try {
-
-          if (!window.opener || window.opener.closed) {
-            throw new Error(
-              "A aplicação de recepção não está aberta."
-            );
-          }
-
-          window.opener.postMessage(
-            {
-              type: "GALA_QR_SCANNED",
-              code: decodedText
-            },
-            "*"
-          );
-
-          await stopScanner();
+        if (!window.opener || window.opener.closed) {
 
           statusBox.textContent =
-            "QR enviado com sucesso. Pode fechar esta janela.";
+            "A aplicação de recepção não está aberta.";
 
-          setTimeout(() => window.close(), 1200);
-
-        } catch (error) {
-
-          statusBox.textContent = error.message;
           busy = false;
+          return;
 
         }
+
+        window.opener.postMessage(
+          {
+            type: "GALA_QR_SCANNED",
+            code: decodedText
+          },
+          "*"
+        );
+
+        // Evitar ficar bloqueado se não houver resposta.
+        clearTimeout(responseTimeout);
+
+        responseTimeout = setTimeout(() => {
+
+          if (busy) {
+
+            statusBox.textContent =
+              "Sem resposta da recepção. Tente novamente.";
+
+            busy = false;
+
+          }
+
+        }, 15000);
 
       },
 
@@ -208,7 +295,7 @@ async function startScanner() {
     );
 
     statusBox.textContent =
-      "Câmara activa. Aponte para o convite.";
+      "CÂMARA ACTIVA — PRONTA PARA LER CONVITES";
 
   } catch (error) {
 
@@ -222,7 +309,47 @@ async function startScanner() {
 
 }
 
+// Receber o resultado da validação.
+window.addEventListener("message", function(event) {
+
+  if (event.source !== window.opener) return;
+
+  if (!event.data ||
+      event.data.type !== "GALA_VALIDATION_RESULT") {
+    return;
+  }
+
+  clearTimeout(responseTimeout);
+
+  const result = event.data;
+
+  statusBox.textContent = result.message;
+
+  statusBox.style.color =
+    result.status === "success" ? "#86efac" :
+    result.status === "duplicate" ? "#fca5a5" :
+    "#fcd34d";
+
+  playSound(result.status);
+
+  // Permitir a próxima leitura.
+  setTimeout(() => {
+
+    busy = false;
+
+    statusBox.textContent =
+      "CÂMARA ACTIVA — PRONTA PARA LER O PRÓXIMO CONVITE";
+
+    statusBox.style.color = "white";
+
+  }, 2500);
+
+});
+
+// Desligar câmara.
 async function stopScanner() {
+
+  clearTimeout(responseTimeout);
 
   if (scanner) {
 
@@ -241,6 +368,10 @@ async function stopScanner() {
     scanner = null;
 
   }
+
+  busy = false;
+
+  statusBox.textContent = "Câmara desligada.";
 
 }
 
